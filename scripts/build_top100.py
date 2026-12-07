@@ -33,8 +33,9 @@ else:  # run as python scripts/build_top100.py
     import build_platform_pages
 
 BASE = build_pages.BASE_URL
-URL = f"{BASE}python-3.15/top-100/"
-PAGE = "python-3.15/top-100"
+PYTHON = "3.15"  # the version promised by this page, not the newest scan target
+PAGE = f"python-{PYTHON}/top-100"
+URL = f"{BASE}{PAGE}/"
 COLUMNS, ROWS = 10, 10  # the grid is the top 100, ten by ten
 
 
@@ -47,13 +48,12 @@ def load(path: Path) -> dict:
 
 
 def entries(scan: dict) -> tuple[str, str, list[dict], int]:
-    """The newest non-free-threaded Python, the scan's date, and the top 100 packages by download rank: each with
+    """The page's Python version, the scan's date, and the top 100 packages by download rank: each with
     its canonical name, whether it ships a wheel on every native platform for that Python, and the display names of
     the platforms where it doesn't; and how many native platforms that Python has."""
-    python = build_badges.newest_non_free_threaded(scan["targets"])
-    indexes = [i for i, t in enumerate(scan["targets"]) if t["python"] == python and t["platform"] != "pyodide"]
+    indexes = [i for i, t in enumerate(scan["targets"]) if t["python"] == PYTHON and t["platform"] != "pyodide"]
     if not indexes:
-        sys.exit(f"build_top100: no targets for Python {python}")
+        sys.exit(f"build_top100: no targets for Python {PYTHON}")
     date = str(scan["generated"])[:10]
     top = sorted(scan["packages"], key=lambda p: p["rank"])[: COLUMNS * ROWS]
     out = []
@@ -72,7 +72,7 @@ def entries(scan: dict) -> tuple[str, str, list[dict], int]:
         ]
         pure = bool(p.get("pure"))
         out.append({"name": name, "ready": not missing, "missing": missing, "pure": pure, "unknown": False})
-    return python, date, out, len(indexes)
+    return PYTHON, date, out, len(indexes)
 
 
 def headline(python: str, count: int, total: int) -> str:
@@ -88,7 +88,7 @@ def card(scan: dict) -> dict:
         URL, f"Python {python}", headline(python, ready, len(found)),
         [f"Checked {date}"], "linux_aarch64", emphasis=f"{ready} of the top {len(found)}",
     )  # fmt: skip
-    made["image"] = f"{BASE}python-3.15/top-100.png"
+    made["image"] = f"{BASE}{PAGE}.png"
     made["grid"] = {"python": python, "date": date, "entries": found}
     return made
 
@@ -206,7 +206,7 @@ def build(coverage_path: Path, site: Path, drawn: Path | None = None) -> Path:
 
     scan = load(coverage_path)
     made = card(scan)
-    out = site / "python-3.15"
+    out = site / Path(PAGE).parent
     out.mkdir(parents=True, exist_ok=True)
     preview = None
     if drawn is not None:

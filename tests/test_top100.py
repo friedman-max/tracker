@@ -77,13 +77,36 @@ class CountTests(unittest.TestCase):
              ("pkg-100", ["Windows ARM64"])],
         )
 
-    def test_newest_python_decides(self):
-        # Wheels everywhere on 3.14, one platform missing on 3.15: the square is orange.
-        data = scan([package(1, "pkg-001", missing_315={"win-arm64"})])
-        _, _, found, _ = build_top100.entries(data)
-        self.assertEqual(
-            found, [{"name": "pkg-001", "ready": False, "missing": ["Windows ARM64"], "pure": False, "unknown": False}]
-        )
+    def test_newer_python_does_not_change_the_315_grid(self):
+        # Wheels everywhere on 3.14 and 3.16, but Windows ARM64 is missing on 3.15.
+        pkg = package(1, "pkg-001", missing_315={"win-arm64"})
+        data = scan([pkg])
+        data["targets"].extend(targets(("3.16",)))
+        pkg["results"].extend(["wheel"] * len(PLATFORMS))
+
+        made = build_top100.card(data)
+        self.assertEqual(made["grid"]["python"], "3.15")
+        self.assertEqual(made["headline"], "0 of the top 1 PyPI packages ship Python 3.15 wheels")
+        self.assertEqual(made["grid"]["entries"][0]["missing"], ["Windows ARM64"])
+        text = build_top100.page(data, made)
+        self.assertIn('<title>0 of the top 1 PyPI packages ship Python 3.15 wheels</title>', text)
+        self.assertIn('alt="0 of the top 1 PyPI packages ship Python 3.15 wheels"', text)
+        self.assertIn("Still waiting for a Python 3.15 wheel", text)
+        self.assertNotIn("Python 3.16", text)
+
+    def test_missing_315_does_not_publish_the_page(self):
+        pkg = package(1, "pkg-001")
+        data = scan([pkg])
+        data["targets"] = targets(("3.16",))
+        pkg["results"] = ["wheel"] * len(PLATFORMS)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            coverage = root / "coverage.json"
+            coverage.write_text(json.dumps(data), encoding="utf-8")
+            site = root / "_site"
+            with self.assertRaisesRegex(SystemExit, "no targets for Python 3.15"):
+                build_top100.build(coverage, site)
+            self.assertFalse(site.exists())
 
     def test_an_abi3_wheel_counts_and_pyodide_does_not(self):
         # The scan records an abi3 or py3 wheel as a plain "wheel": a package with one on every native platform is
