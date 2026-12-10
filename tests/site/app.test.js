@@ -953,6 +953,18 @@ test("page sizes 25, 100 and all show the right rows and range text (#148)", asy
   }
 });
 
+test("empty gap filters hide pagination with the all-rows page size", async () => {
+  const page = await loadTablePage();
+  page.get("page-size-top").handlers.change({ target: { value: "all" } });
+  page.get("gaps-search").handlers.input({ target: { value: "no-synthetic-package-can-match-this-12345" } });
+  assert.match(page.get("gaps").innerHTML, /No matching gap packages/);
+  for (const position of ["top", "bottom"]) {
+    assert.equal(page.get(`pagination-info-${position}`).textContent, "Showing 0–0 of 0 packages");
+    assert.equal(page.get(`pagination-buttons-${position}`).innerHTML, "");
+    assert.equal(page.get(`page-size-${position}`).value, "all");
+  }
+});
+
 test("page 5 of many shows 1 … 4 5 6 … N, and a filter change goes back to page 1 (#148)", async () => {
   const page = await loadTablePage();
   run(page, "state.pageSize = '10'; renderGaps()");

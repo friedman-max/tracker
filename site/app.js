@@ -741,7 +741,7 @@ function currentGapsList() {
 
 function renderPaginationControls(totalItems) {
   const pageSize = state.pageSize === "all" ? totalItems : Number(state.pageSize);
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalPages = state.pageSize === "all" ? 1 : Math.max(1, Math.ceil(totalItems / pageSize));
   if (state.currentPage > totalPages) state.currentPage = totalPages;
 
   const start = totalItems === 0 ? 0 : (state.currentPage - 1) * pageSize + 1;
