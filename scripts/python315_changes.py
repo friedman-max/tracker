@@ -16,14 +16,14 @@ same three things). A target that wasn't counted says nothing either way, so it 
 Only the Python version, the baselines and the targets decide whether two files describe the same measurement. A different
 wheelgap or uv is still compared: both are bumped every few days, so gating a weekly check on them would skip nearly every
 week, and neither changes what a project's row says.
-Repos that only one of the files has are skipped, since a new or a dropped repo is not a status change. A changes file
+Repos are compared across both `projects` and `not_counted`. Repos that only one of the files has are skipped, since a
+new or a dropped repo is not a status change. A changes file
 that can't be read is not overwritten - the check stops instead, because the history it holds can't be rebuilt.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -31,10 +31,6 @@ if __package__:  # imported as scripts.python315_changes (the tests, the weekly 
     from . import build_python315_page as page
 else:  # run as python scripts/python315_changes.py
     import build_python315_page as page
-
-DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-KEYS = ("repo", "date", "from", "to")
-
 
 class Malformed(ValueError):
     """A changes file this script won't write over."""
@@ -49,17 +45,22 @@ def status(p: dict) -> str:
     return "installs" if True in values else "not counted"
 
 
+def _statuses(snapshot: dict) -> dict[str, tuple[str, str]]:
+    rows = {p["repo"].lower(): (p["repo"], status(p)) for p in snapshot["projects"]}
+    for p in snapshot["not_counted"]:
+        rows.setdefault(p["repo"].lower(), (p["repo"], "not counted"))
+    return rows
+
+
 def diff(previous: dict, current: dict, day: str) -> list[dict]:
-    """One entry per project that is in both files and changed status, in the current file's order."""
-    before = {p["repo"].lower(): p for p in previous["projects"]}
+    """One entry per repo that is in both files and changed status, in the current file's order."""
+    before = _statuses(previous)
     entries = []
-    for p in current["projects"]:
-        old = before.get(p["repo"].lower())
-        if old is None:
-            continue
-        frm, to = status(old), status(p)
-        if frm != to:
-            entries.append({"repo": p["repo"], "date": day, "from": frm, "to": to})
+    for key, (repo, to) in _statuses(current).items():
+        if key in before:
+            _, frm = before[key]
+            if frm != to:
+                entries.append({"repo": repo, "date": day, "from": frm, "to": to})
     return entries
 
 
@@ -84,10 +85,8 @@ def read_changes(path: Path) -> list[dict]:
         return []
     except (OSError, ValueError, RecursionError) as e:
         raise Malformed(f"{path} isn't readable JSON ({type(e).__name__})") from e
-    if not isinstance(data, list) or not all(
-        isinstance(e, dict) and all(isinstance(e.get(k), str) for k in KEYS) and DATE.fullmatch(e["date"]) for e in data
-    ):
-        raise Malformed(f"{path} isn't a list of {', '.join(KEYS)} entries")
+    if problems := page.check_changes(data):
+        raise Malformed(f"{path}: {'; '.join(problems[:5])}")
     return data
 
 

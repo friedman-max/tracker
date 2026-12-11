@@ -10,7 +10,7 @@ from scripts import python315_changes
 TARGETS = ["linux-x86_64", "macos-arm64", "win-amd64"]
 
 
-def data(projects, generated="2026-12-08", python="3.15", wheelgap="0.12.0", uv="0.9.0"):
+def data(projects, generated="2026-12-08", python="3.15", wheelgap="0.12.0", uv="0.9.0", not_counted=()):
     return {
         "generated": generated,
         "python_released": "2026-10-07",
@@ -21,11 +21,11 @@ def data(projects, generated="2026-12-08", python="3.15", wheelgap="0.12.0", uv=
         "glibc": "2.17",
         "macos": "11.0",
         "targets": TARGETS,
-        "candidates": len(projects),
-        "candidates_python": len(projects),
+        "candidates": len(projects) + len(not_counted),
+        "candidates_python": len(projects) + len(not_counted),
         "candidates_other": 0,
         "projects": projects,
-        "not_counted": [],
+        "not_counted": list(not_counted),
     }
 
 
@@ -186,6 +186,46 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(python315_changes.Malformed):
             python315_changes.update(previous, current, self.changes)
         self.assertEqual(self.changes.read_text(encoding="utf-8"), '{"days": []}')
+
+    def test_projects_crossing_counted_sections_are_recorded(self):
+        previous = self.snapshot(
+            "previous.json",
+            generated="2026-12-01",
+            projects=[project("sample/leaves", [False, None, None]), project("sample/dropped", [True, True, True])],
+            not_counted=[{"repo": "Sample/Joins", "stars": 100, "why": "not_wheels_before"}],
+        )
+        current = self.snapshot(
+            "projects.json",
+            projects=[project("sample/joins", [True, None, None]), project("sample/new", [True, True, True])],
+            not_counted=[{"repo": "sample/leaves", "stars": 100, "why": "not_wheels_before"}],
+        )
+        result = python315_changes.update(previous, current, self.changes)
+        self.assertEqual(
+            result["entries"],
+            [
+                {"repo": "sample/joins", "date": "2026-12-08", "from": "not counted", "to": "installs"},
+                {"repo": "sample/leaves", "date": "2026-12-08", "from": "blocked", "to": "not counted"},
+            ],
+        )
+        self.assertEqual(python315_changes.page.check_changes(result["entries"]), [])
+
+    def test_changes_that_the_page_rejects_are_not_overwritten(self):
+        rows = [project("sample/same", [True, True, True])]
+        previous = self.snapshot("previous.json", projects=rows, generated="2026-12-01")
+        current = self.snapshot("projects.json", projects=rows)
+        entry = {"repo": "sample/valid", "date": "2026-12-01", "from": "blocked", "to": "installs"}
+        for invalid in (
+            {"repo": "not-a-repo"},
+            {"date": "2026-02-30"},
+            {"to": "unknown"},
+            {"to": "blocked"},
+        ):
+            with self.subTest(invalid=invalid):
+                original = json.dumps([entry | invalid])
+                self.changes.write_text(original, encoding="utf-8")
+                with self.assertRaises(python315_changes.Malformed):
+                    python315_changes.update(previous, current, self.changes)
+                self.assertEqual(self.changes.read_text(encoding="utf-8"), original)
 
     def test_a_snapshot_that_fails_the_page_check_records_nothing(self):
         previous = self.snapshot("previous.json", projects=[project("a/b", [True, False, True])], generated="2026-12-01")
